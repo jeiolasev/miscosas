@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@400;600;800&display=swap">
+<style>
+:root{--bg:#f6f7f2;--card:#fff;--ink:#1c2a22;--mute:#667168;--pine:#1f4a35;--berry:#b3243b;--gold:#c9a24a;--line:#dfe3da;--onpine:#f6f7f2}
+@media (prefers-color-scheme:dark){:root{--bg:#13201a;--card:#1b2b23;--ink:#eef1ea;--mute:#9aa89f;--pine:#7fc29b;--berry:#ff7b8f;--gold:#d8b45e;--line:#2c4034;--onpine:#13201a}}
+*,*::before,*::after{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.5 "Bricolage Grotesque",system-ui,sans-serif}
+main{max-width:640px;margin:0 auto;padding:20px 16px 64px}
+h1{font-size:2rem;line-height:1.1;font-weight:800;margin:0 0 4px;letter-spacing:-.02em}
+h2{font-size:1.15rem;margin:0}
+.sub{color:var(--mute);margin:0 0 20px}
+.hint{background:var(--card);border-left:4px solid var(--gold);border-radius:6px;padding:10px 14px;margin:0 0 20px;font-size:.92rem;color:var(--mute)}
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}
+.tabs button{border:1.5px solid var(--line);background:var(--card);color:var(--ink);font-family:inherit;font-weight:600;font-size:.95rem;padding:8px 16px;border-radius:999px;cursor:pointer;white-space:nowrap}
+.tabs button[aria-selected="true"]{background:var(--pine);border-color:var(--pine);color:var(--onpine)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:12px}
+.head{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px}
+.count{color:var(--mute);font-size:.88rem}
+.gift{display:flex;gap:12px;justify-content:space-between;align-items:flex-start;padding:12px 0;border-top:1px solid var(--line)}
+.gift:first-of-type{border-top:0}
+.gift b{display:block;font-weight:600}
+.gift small{color:var(--mute);display:block}
+.gift a{color:var(--pine);font-size:.9rem}
+.taken{opacity:.55}
+.tag{font-size:.82rem;color:var(--berry);font-weight:600}
+.btn{border:1.5px solid var(--pine);background:var(--pine);color:var(--onpine);border-radius:10px;padding:8px 14px;font:600 .92rem inherit;font-family:inherit;cursor:pointer;white-space:nowrap}
+.btn.ghost{background:none;color:var(--pine)}
+.btn.del{background:none;border-color:var(--line);color:var(--mute)}
+.btn.big{width:100%;padding:12px;margin-bottom:8px;text-align:left;background:var(--card);color:var(--ink);border-color:var(--line)}
+.btn:focus-visible,.tabs button:focus-visible,input:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+form{display:grid;gap:10px;margin-bottom:8px}
+input{width:100%;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);border-radius:10px;padding:10px 12px;font:inherit}
+.row{display:grid;grid-template-columns:1fr 110px;gap:10px}
+.row2{display:grid;grid-template-columns:1fr auto;gap:10px}
+.empty{color:var(--mute);padding:8px 0}
+.err{color:var(--berry);font-weight:600;margin:0}
+.link{background:none;border:0;color:var(--mute);text-decoration:underline;font:inherit;cursor:pointer;padding:0}
+.foot{margin-top:28px;font-size:.85rem;color:var(--mute)}
+.pill{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);background:var(--pine);color:var(--onpine);padding:6px 16px;border-radius:999px;font-weight:600;font-size:.9rem}
+.pill[hidden]{display:none}
+</style>
+</head>
+<body>
+<main><div id="app"><p class="empty">Cargando…</p></div></main>
+<div class="pill" id="st" hidden>Guardando…</div>
+
+<script>
+const call=(action,data)=>new Promise((res,rej)=>google.script.run.withSuccessHandler(res).withFailureHandler(rej).api(action,data));
+function ls(k,v){try{if(v===undefined)return localStorage.getItem("rn_"+k);v===null?localStorage.removeItem("rn_"+k):localStorage.setItem("rn_"+k,v)}catch(e){return null}}
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const safeUrl=u=>/^https?:\/\//i.test(u)?u:"";
+const nameOf=id=>(people.find(p=>p.id===id)||{}).name||"?";
+
+let people=[],gifts=[],loaded=false,busy=false,drawn=false,myDraw=[],last="",draft={name:"",url:"",price:""};
+let me=ls("me"),pin=ls("pin"),code=ls("code"),tab="mine",pick=null,msg="";
+const org=()=>!!code;
+
+function apply(r){people=r.people;gifts=r.gifts;drawn=!!r.drawn;myDraw=r.mine||[];loaded=true}
+function logout(){me=null;pin=null;pick=null;draft={name:"",url:"",price:""};ls("me",null);ls("pin",null)}
+function status(){$("#st").hidden=!busy}
+
+async function act(action,extra){
+  busy=true;status();
+  try{
+    const r=await call(action,Object.assign({id:me,pin:pin,code:code},extra||{}));
+    if(r.ok){apply(r);if(r.mutual)alert("Sorteo hecho. Con tan pocos participantes no se ha podido evitar que alguna pareja se regale mutuamente.")}
+    else{alert(r.error);if(/PIN/.test(r.error)&&me){logout()}}
+  }catch(e){alert("No se pudo conectar. Inténtalo de nuevo.")}
+  busy=false;status();render();
+}
+async function load(){
+  if(busy)return;
+  try{const r=await call("state",{id:me});if(r.ok){const j=JSON.stringify(r);if(j!==last){last=j;apply(r);refresh()}}}catch(e){}
+}
+function refresh(){
+  if(!loaded)return;
+  if([...document.querySelectorAll("#app input")].some(i=>i.value))return;
+  render();
+}
+
+function header(){
+  return `<h1>Regalos de Navidad</h1><p class="sub">${me?`Hola, ${esc(nameOf(me))}. <button class="link" id="out">No soy yo</button>`:"Elige tu nombre para entrar."}</p>`;
+}
+function foot(){
+  return `<p class="foot">${org()?"":`<button class="link" id="orgb">Soy quien organiza el grupo</button>`}</p>`;
+}
+function bindCommon(){
+  const o=$("#out");if(o)o.onclick=()=>{logout();render()};
+  const b=$("#orgb");if(b)b.onclick=async()=>{
+    const c=prompt("Código de organizador:");
+    if(c===null)return;
+    busy=true;status();
+    try{const r=await call("checkOrg",{code:c});
+      if(r.ok){code=c;ls("code",c);apply(r);tab="people"}else alert(r.error);
+    }catch(e){alert("No se pudo conectar.")}
+    busy=false;status();render();
+  };
+}
+
+/* ---- Entrada con PIN ---- */
+function renderLogin(){
+  const p=people.find(x=>x.id===pick);
+  let body;
+  if(!people.length){
+    body=`<div class="card"><p class="empty">Todavía no hay participantes. Quien organiza el grupo debe añadirlos primero.</p></div>`;
+  }else if(!p){
+    body=people.map(x=>`<button class="btn big" data-pick="${esc(x.id)}">${esc(x.name)}</button>`).join("");
+  }else{
+    body=`<div class="card"><h2>${esc(p.name)}</h2>
+    <p class="empty">${p.hasPin?"Escribe tu PIN de 4 cifras.":"Primera vez: crea un PIN de 4 cifras. Lo necesitarás para volver a entrar."}</p>
+    <form id="pf"><input name="pin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="PIN" required autocomplete="off">
+    ${msg?`<p class="err">${esc(msg)}</p>`:""}
+    <button class="btn" type="submit">${p.hasPin?"Entrar":"Guardar PIN y entrar"}</button></form>
+    <button class="link" id="back">Elegir otro nombre</button></div>`;
+  }
+  $("#app").innerHTML=header()+body+foot();
+  bindCommon();
+  document.querySelectorAll("[data-pick]").forEach(b=>b.onclick=()=>{pick=b.dataset.pick;msg="";render()});
+  const back=$("#back");if(back)back.onclick=()=>{pick=null;msg="";render()};
+  const f=$("#pf");if(f)f.onsubmit=async e=>{
+    e.preventDefault();
+    const v=new FormData(f).get("pin");
+    busy=true;status();
+    try{
+      const r=await call("login",{id:p.id,pin:v});
+      if(r.ok){me=p.id;pin=v;ls("me",me);ls("pin",pin);apply(r);msg="";tab="mine"}
+      else msg=r.error;
+    }catch(err){msg="No se pudo conectar. Inténtalo de nuevo."}
+    busy=false;status();render();
+  };
+}
+
+/* ---- Mi lista ---- */
+function giftMine(g){
+  return `<div class="gift"><div><b>${esc(g.name)}</b><small>${g.price?esc(g.price)+" € aprox.":"Sin precio"}</small>${safeUrl(g.url)?`<a href="${esc(g.url)}" target="_blank" rel="noopener">Ver en tienda</a>`:""}</div><button class="btn del" data-del="${esc(g.id)}">Quitar</button></div>`;
+}
+function renderMine(){
+  const list=gifts.filter(g=>g.owner===me);
+  return `<div class="card"><h2>Añadir un regalo</h2>
+  <form id="f"><input name="name" value="${esc(draft.name)}" placeholder="¿Qué te gustaría?" required maxlength="80" autocomplete="off">
+  <div class="row"><input name="url" value="${esc(draft.url)}" placeholder="Enlace (opcional)" inputmode="url"><input name="price" value="${esc(draft.price)}" placeholder="Precio €" inputmode="decimal"></div>
+  <button class="btn" type="submit">Añadir a mi lista</button></form></div>
+  <div class="card"><div class="head"><h2>Tu lista</h2><span class="count">${list.length} regalo${list.length===1?"":"s"}</span></div>
+  ${list.length?list.map(giftMine).join(""):'<p class="empty">Aún no has añadido nada. Empieza por lo que más ilusión te haga.</p>'}</div>`;
+}
+function bindMine(){
+  $("#f").oninput=e=>{draft[e.target.name]=e.target.value};
+  $("#f").onsubmit=e=>{
+    e.preventDefault();const d=new FormData(e.target);
+    draft={name:"",url:"",price:""};
+    act("addGift",{name:d.get("name"),url:d.get("url"),price:d.get("price")});
+  };
+  document.querySelectorAll("[data-del]").forEach(b=>b.onclick=()=>act("delGift",{giftId:b.dataset.del}));
+}
+
+/* ---- Listas del grupo ---- */
+function giftOther(g){
+  const mine=g.by===me,taken=g.by&&!mine;
+  const can=!drawn||myDraw.some(m=>m.type==="lista"&&m.to===g.owner);
+  const btn=taken?`<span class="tag">Reservado por ${esc(nameOf(g.by))}</span>`
+    :mine?`<button class="btn ghost" data-res="${esc(g.id)}">Cancelar reserva</button>`
+    :can?`<button class="btn" data-res="${esc(g.id)}">Lo regalo yo</button>`:"";
+  return `<div class="gift ${taken?"taken":""}"><div><b>${esc(g.name)}</b><small>${g.price?esc(g.price)+" € aprox.":"Sin precio"}</small>${safeUrl(g.url)?`<a href="${esc(g.url)}" target="_blank" rel="noopener">Ver en tienda</a>`:""}</div>${btn}</div>`;
+}
+function renderOthers(){
+  return people.filter(p=>p.id!==me).map(p=>{
+    const list=gifts.filter(g=>g.owner===p.id);
+    return `<div class="card"><div class="head"><h2>Lista de ${esc(p.name)}</h2><span class="count">${list.length} regalo${list.length===1?"":"s"}</span></div>${list.length?list.map(giftOther).join(""):`<p class="empty">${esc(p.name)} todavía no ha añadido regalos.</p>`}</div>`;
+  }).join("")||'<p class="empty">No hay más participantes.</p>';
+}
+function bindOthers(){
+  document.querySelectorAll("[data-res]").forEach(b=>b.onclick=()=>act("reserve",{giftId:b.dataset.res}));
+}
+
+/* ---- Mi sorteo ---- */
+function renderDraw(){
+  if(!drawn)return `<div class="card"><p class="empty">Todavía no se ha hecho el sorteo. Cuando el organizador lo haga, aquí verás a quién te toca regalar.</p></div>`;
+  const lst=myDraw.filter(m=>m.type==="lista");
+  if(!lst.length)return `<div class="card"><p class="empty">No tienes asignaciones en este sorteo. Avisa a quien organiza el grupo.</p></div>`;
+  return lst.map(m=>{
+    const list=gifts.filter(g=>g.owner===m.to);
+    return `<div class="card"><div class="head"><h2>Te toca regalar a ${esc(nameOf(m.to))}</h2></div>${list.length?list.map(giftOther).join(""):`<p class="empty">${esc(nameOf(m.to))} aún no tiene regalos en su lista.</p>`}</div>`;
+  }).join("");
+}
+
+/* ---- Participantes (organizador) ---- */
+function renderPeople(){
+  return `<div class="card"><div class="head"><h2>Sorteo</h2><span class="count">${drawn?"Hecho":"Pendiente"}</span></div><p class="empty">Cada persona regalará un regalo de su lista a 3 personas y recibirá otros 3. Hacen falta 4 participantes y 3 regalos por lista.</p><button class="btn" id="draw">${drawn?"Repetir sorteo":"Hacer sorteo"}</button></div>
+  <div class="card"><div class="head"><h2>Participantes</h2><span class="count">${people.length} persona${people.length===1?"":"s"}</span></div>
+  <form id="fp"><div class="row2"><input name="n" placeholder="Nombre" required maxlength="30" autocomplete="off"><button class="btn" type="submit">Añadir</button></div></form>
+  ${people.map(p=>`<div class="gift"><b>${esc(p.name)}${p.hasPin?"":' <small>(aún sin PIN)</small>'}</b><span><button class="btn del" data-reset="${esc(p.id)}">Reiniciar PIN</button> <button class="btn del" data-rm="${esc(p.id)}">Quitar</button></span></div>`).join("")||'<p class="empty">Añade el primer nombre.</p>'}</div>`;
+}
+function bindPeople(){
+  $("#draw").onclick=()=>{
+    if(drawn&&!confirm("Esto borra el sorteo actual y hace uno nuevo. ¿Continuar?"))return;
+    act("draw");
+  };
+  $("#fp").onsubmit=e=>{
+    e.preventDefault();
+    if(drawn&&!confirm("Al añadir a alguien se anula el sorteo actual y tendrás que repetirlo. ¿Continuar?"))return;
+    act("addPerson",{name:new FormData(e.target).get("n")});
+  };
+  document.querySelectorAll("[data-reset]").forEach(b=>b.onclick=()=>{
+    if(confirm("¿Reiniciar el PIN? La persona creará uno nuevo al entrar."))act("resetPin",{personId:b.dataset.reset});
+  });
+  document.querySelectorAll("[data-rm]").forEach(b=>b.onclick=()=>{
+    const id=b.dataset.rm;
+    if(confirm(`¿Quitar a ${nameOf(id)}? Se borrarán sus regalos.${drawn?" Además se anulará el sorteo.":""}`)){
+      if(id===me)logout();
+      act("removePerson",{personId:id});
+    }
+  });
+}
+
+/* ---- Pantalla principal ---- */
+const hints={
+  mine:"Tú no ves quién reserva tus regalos, así que la sorpresa se mantiene.",
+  others:"Reserva lo que vayas a regalar: los demás lo verán ocupado, pero su dueño no.",
+  draw:"Estas son tus tres personas. Solo tú ves tus asignaciones.",
+  people:"Solo las personas de esta lista pueden entrar al grupo."
+};
+function render(){
+  if(!loaded)return;
+  if(me&&!people.some(p=>p.id===me))logout();
+  if(!me&&!(org()&&tab==="people"))return renderLogin();
+  const tabs=me?[["mine","Mi lista"],["draw","Mi sorteo"],["others","Listas del grupo"]]:[];
+  if(org())tabs.push(["people","Participantes"]);
+  if(!tabs.some(t=>t[0]===tab))tab=tabs[0][0];
+  const view=tab==="mine"?renderMine():tab==="draw"?renderDraw():tab==="others"?renderOthers():renderPeople();
+  $("#app").innerHTML=header()+`<p class="hint">${hints[tab]}</p>
+  <div class="tabs" role="tablist">${tabs.map(t=>`<button role="tab" data-tab="${t[0]}" aria-selected="${tab===t[0]}">${t[1]}</button>`).join("")}</div>${view}`+foot();
+  bindCommon();
+  document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>{tab=b.dataset.tab;render()});
+  tab==="mine"?bindMine():(tab==="others"||tab==="draw")?bindOthers():bindPeople();
+}
+
+load();
+setInterval(load,10000);
+</script>
+</body>
+</html>
